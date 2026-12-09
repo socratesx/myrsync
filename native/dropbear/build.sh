@@ -8,7 +8,9 @@ VERSION="${DROPBEAR_VERSION:-2025.89}"
 API="${ANDROID_API:-24}"
 NDK="${ANDROID_NDK_HOME:-${ANDROID_HOME:+$ANDROID_HOME/ndk/25.2.9519653}}"
 NDK="${NDK:-$HOME/Library/Android/sdk/ndk/25.2.9519653}"
-PAGE_LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
+# Only max-page-size: common-page-size=16384 makes PT_GNU_RELRO extend past the
+# 4 KB-mapped PT_LOAD, so linker64 fails with "Out of memory" on 4 KB kernels.
+PAGE_LDFLAGS="-Wl,-z,max-page-size=16384"
 
 if [[ ! -d "$NDK" ]]; then
   echo "Android NDK not found. Set ANDROID_NDK_HOME." >&2
@@ -70,7 +72,7 @@ build_abi() {
     RANLIB="$ranlib" \
     STRIP="$strip" \
     CFLAGS="-O2 -g -fPIC" \
-    LDFLAGS="-O2 -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
+    LDFLAGS="-O2 $PAGE_LDFLAGS"
 
   # Ensure our getpass is linked into client programs.
   if ! grep -q 'android_getpass.o' Makefile; then
@@ -135,7 +137,26 @@ def check(path):
         align = struct.unpack_from(align_fmt, data, off + align_off)[0]
         if align < 0x4000:
             raise SystemExit(f"ERROR: {path} LOAD align {hex(align)} < 16KB")
-    print("16KB LOAD alignment OK:", path)
+    # On 4 KB-page kernels each PT_LOAD is mapped rounded up to 4 KB. If PT_GNU_RELRO
+    # extends beyond that mapping, linker64's mprotect() fails with ENOMEM at startup.
+    def round_up(x, a):
+        return (x + a - 1) & ~(a - 1)
+    ph = []
+    for i in range(e_phnum):
+        off = e_phoff + i * e_phentsize
+        if ei_class == 2:
+            p_type, _, _, p_vaddr, _, _, p_memsz, _ = struct.unpack_from("<IIQQQQQQ", data, off)
+        else:
+            p_type, _, p_vaddr, _, _, p_memsz, _, _ = struct.unpack_from("<IIIIIIII", data, off)
+        ph.append((p_type, p_vaddr, p_memsz))
+    loads = [(v, v + m) for t, v, m in ph if t == 1]  # PT_LOAD
+    for t, v, m in ph:
+        if t != 0x6474E552:  # PT_GNU_RELRO
+            continue
+        for ls, le in loads:
+            if ls <= v < le and round_up(v + m, 0x1000) > round_up(le, 0x1000):
+                raise SystemExit(f"ERROR: {path} PT_GNU_RELRO end {hex(v + m)} is past 4KB-mapped LOAD end {hex(round_up(le, 0x1000))}")
+    print("16KB LOAD alignment OK, RELRO 4KB-safe:", path)
 
 for p in sys.argv[1:]:
     check(p)

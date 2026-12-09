@@ -17,3 +17,7 @@
 
 /* Non-interactive only for our wrapper path; keep askpass off (noexec /data). */
 #define DROPBEAR_CLI_ASKPASS_HELPER 0
+
+/* Newer NDK headers (r28+) no longer declare getpass() for API 24; implicit
+ * declarations are errors with clang 19+. Implemented in android_getpass.c. */
+char *getpass(const char *prompt);

@@ -8,7 +8,9 @@ VERSION="${RSYNC_VERSION:-3.4.1}"
 API="${ANDROID_API:-24}"
 NDK="${ANDROID_NDK_HOME:-${ANDROID_HOME:+$ANDROID_HOME/ndk/25.2.9519653}}"
 NDK="${NDK:-$HOME/Library/Android/sdk/ndk/25.2.9519653}"
-PAGE_LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
+# Only max-page-size: common-page-size=16384 makes PT_GNU_RELRO extend past the
+# 4 KB-mapped PT_LOAD, so linker64 fails with "Out of memory" on 4 KB kernels.
+PAGE_LDFLAGS="-Wl,-z,max-page-size=16384"
 
 if [[ ! -d "$NDK" ]]; then
   echo "Android NDK not found. Set ANDROID_NDK_HOME." >&2
@@ -98,7 +100,27 @@ for i in range(e_phnum):
         bad.append(hex(p_align))
 if bad:
     raise SystemExit("ERROR: LOAD align not 16KB: " + ", ".join(bad))
-print("16KB LOAD alignment OK:", path)
+
+# On 4 KB-page kernels each PT_LOAD is mapped rounded up to 4 KB. If PT_GNU_RELRO
+# extends beyond that mapping, linker64's mprotect() fails with ENOMEM at startup.
+def round_up(x, a):
+    return (x + a - 1) & ~(a - 1)
+ph = []
+for i in range(e_phnum):
+    off = e_phoff + i * e_phentsize
+    if ei_class == 2:
+        p_type, _, _, p_vaddr, _, _, p_memsz, _ = struct.unpack_from("<IIQQQQQQ", data, off)
+    else:
+        p_type, _, p_vaddr, _, _, p_memsz, _, _ = struct.unpack_from("<IIIIIIII", data, off)
+    ph.append((p_type, p_vaddr, p_memsz))
+loads = [(v, v + m) for t, v, m in ph if t == 1]  # PT_LOAD
+for t, v, m in ph:
+    if t != 0x6474E552:  # PT_GNU_RELRO
+        continue
+    for ls, le in loads:
+        if ls <= v < le and round_up(v + m, 0x1000) > round_up(le, 0x1000):
+            raise SystemExit(f"ERROR: PT_GNU_RELRO end {hex(v + m)} is past 4KB-mapped LOAD end {hex(round_up(le, 0x1000))}")
+print("16KB LOAD alignment OK, RELRO 4KB-safe:", path)
 PY
 
   echo "Installed $OUT_JNILIBS/$abi/librsync.so ($(wc -c < "$OUT_JNILIBS/$abi/librsync.so") bytes)"
