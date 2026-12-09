@@ -21,8 +21,8 @@ android {
         applicationId = "com.linminitools.myrsync"
         minSdk = 24
         targetSdk = 37
-        versionCode = 21
-        versionName = "1.0.4"
+        versionCode = 23
+        versionName = "1.0.5"
         // Keep in sync with the one-time product id created in Play Console.
         buildConfigField "String", "PRO_PRODUCT_ID", "\"myrsync_pro\""
     }
@@ -55,8 +55,8 @@ android {
                 signingConfig = signingConfigs.release
             }
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            // Package native debug symbols into the AAB for Play crash symbolication.
-            // Prefers function names without the larger FULL DWARF payload.
+            // Symbol tables for Play. bundleRelease also builds native-debug-symbols.zip,
+            // which the release workflow uploads. The bundle task alone does not.
             ndk {
                 debugSymbolLevel = "SYMBOL_TABLE"
             }
@@ -109,4 +109,14 @@ dependencies {
     implementation 'org.jetbrains:annotations:26.1.0'
     implementation 'com.android.billingclient:billing:9.1.0'
     testImplementation 'junit:junit:4.13.2'
+}
+
+// merge*NativeDebugMetadata writes native-debug-symbols.zip, but AGP only
+// attaches that task to assemble. The Play upload runs bundleRelease.
+tasks.configureEach { task ->
+    if (task.name == "bundleRelease") {
+        task.dependsOn("mergeReleaseNativeDebugMetadata")
+    } else if (task.name == "bundleBeta") {
+        task.dependsOn("mergeBetaNativeDebugMetadata")
+    }
 }
