@@ -19,6 +19,7 @@ Writes `libdbclient.so` / `libdbconvert.so` into `app/src/main/jniLibs/{arm64-v8
 Options live in `localoptions.h` (`DROPBEAR_CLI_PASSWORD_AUTH`, `DROPBEAR_USE_PASSWORD_ENV`).
 
 Binaries are linked with `-Wl,-z,max-page-size=16384` for Google Play 16 KB page-size compatibility.
+Do not add `-Wl,-z,common-page-size=16384`: it breaks `PT_GNU_RELRO` on 4 KB-page kernels (`mprotect` fails with "Out of memory").
 
 Libraries are installed **with** debug/symbol info so Play can symbolicate native crashes.
 AGP release builds set `ndk.debugSymbolLevel = SYMBOL_TABLE` and strip what ships to devices.
