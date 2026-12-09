@@ -1,22 +1,7 @@
 name: Release
 
-# After a version bump is merged to main: build the signed bundle, upload it to
-# the Play internal track with the ProGuard mapping and native debug symbols,
-# then publish a GitHub release with that bundle attached.
-#
-# Secrets live in the "release" environment, not the repository. That
-# environment only accepts the main branch and waits for an approval, so
-# pull requests (including forks) never see them.
-#   ANDROID_KEYSTORE_BASE64    base64 of the upload .jks
-#   ANDROID_KEYSTORE_PASSWORD  store password
-#   ANDROID_KEY_ALIAS          key alias
-#   ANDROID_KEY_PASSWORD       key password
-#   PLAY_SERVICE_ACCOUNT_JSON  Play Console service account key
-#
-# Third-party actions are pinned to commits because they receive those secrets.
+# Create a bundle & upload it to google play console for testing. This workflow is triggered by a pull request.
 on:
-  push:
-    branches: [main]
   pull_request:
 
 permissions:
